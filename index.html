@@ -1142,40 +1142,73 @@ function _docxPara(text, opt) {
 
 function buildDocx(data) {
   var enc = new TextEncoder();
-  var pgW = 11906, mgL = 1134, mgR = 1134, mgT = 1300, mgB = 1300;
-  var usable = pgW - mgL - mgR;
-  var colW = Math.floor(usable / data.colCount);
-  var rowH = 1000; // 约 1.76cm 书写空间
+  var pgW = 11906, mgL = 1134, mgR = 1134, mgT = 1200, mgB = 1200;
+  var usable = pgW - mgL - mgR;              // A4 可用宽度
+  var C = data.colCount;                     // 分栏数（每栏 3 小列）
+  var groupW = Math.floor(usable / C);
+  var idxW = Math.round(groupW * 0.13);      // 序号列
+  var qW = Math.round((groupW - idxW) * 0.5); // 题目列
+  var aW = groupW - idxW - qW;               // 答题列
+  var rowH = 720;                            // 行高（约 1.27cm，接近 PDF 每页密度）
+
+  function tcW(w) { return '<w:tcW w:w="' + w + '" w:type="dxa"/>'; }
+  function cellText(text, w, opt) {
+    opt = opt || {};
+    var rpr = '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="SimSun"/>';
+    if (opt.bold) rpr += '<w:b/>';
+    if (opt.color) rpr += '<w:color w:val="' + opt.color + '"/>';
+    rpr += '<w:sz w:val="' + (opt.sz || 20) + '"/></w:rPr>';
+    var ppr = '<w:pPr><w:spacing w:before="0" w:after="0"/>';
+    if (opt.center) ppr += '<w:jc w:val="center"/>';
+    ppr += '</w:pPr>';
+    return '<w:tc><w:tcPr>' + tcW(w) + '<w:vAlign w:val="center"/></w:tcPr><w:p>' + ppr + '<w:r>' + rpr + '<w:t xml:space="preserve">' + _xmlEsc(text) + '</w:t></w:r></w:p></w:tc>';
+  }
+  function headCell(text, w) {
+    return '<w:tc><w:tcPr>' + tcW(w) + '<w:shd w:val="clear" w:color="auto" w:fill="EEF2F7"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:rFonts w:eastAsia="SimSun"/><w:sz w:val="18"/></w:rPr><w:t>' + _xmlEsc(text) + '</w:t></w:r></w:p></w:tc>';
+  }
+  function answerCell(text, w) {
+    var bottom = '<w:tcBorders><w:bottom w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/></w:tcBorders>';
+    if (text) {
+      return '<w:tc><w:tcPr>' + tcW(w) + bottom + '<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:rPr><w:rFonts w:eastAsia="SimSun"/><w:sz w:val="19"/></w:rPr><w:t xml:space="preserve">' + _xmlEsc(text) + '</w:t></w:r></w:p></w:tc>';
+    }
+    return '<w:tc><w:tcPr>' + tcW(w) + bottom + '<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p></w:tc>';
+  }
+
   var body = '';
-  body += _docxPara('单词默写表', { bold: true, sz: 30, align: 'center', after: 120 });
-  body += _docxPara('姓名：________________　　班级：________________　　日期：' + data.dateStr, { sz: 20, after: 60 });
-  body += _docxPara('课程：' + data.bookName + '　·　第' + data.s + '-' + data.e + '单元　·　共' + data.N + '词　·　' + data.modeText + (listeningMode ? '（听音）' : ''), { sz: 18, color: '595959', after: 140 });
-  body += '<w:tbl><w:tblPr><w:tblW w:w="' + usable + '" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders>';
+  // 顶部信息栏（与 PDF 版一致）
+  body += _docxPara('姓名：______________　　日期：' + data.dateStr, { sz: 20, after: 40 });
+  body += _docxPara('课程：' + data.bookName + ' · 第' + data.s + '-' + data.e + '单元　　单词数：' + data.N + '　　模式：' + data.modeText + (listeningMode ? '（听音）' : ''), { sz: 18, color: '595959', after: 120 });
+
+  var borders = '';
   ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].forEach(function (s) {
-    body += '<w:' + s + ' w:val="single" w:sz="4" w:space="0" w:color="B0B7C3"/>';
+    borders += '<w:' + s + ' w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>';
   });
-  body += '</w:tblBorders></w:tblPr><w:tblGrid>';
-  for (var g = 0; g < data.colCount; g++) body += '<w:gridCol w:w="' + colW + '"/>';
+  body += '<w:tbl><w:tblPr><w:tblW w:w="' + usable + '" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders>' + borders + '</w:tblBorders><w:tblCellMar><w:top w:w="20" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/><w:left w:w="70" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>';
+  for (var g = 0; g < C; g++) body += '<w:gridCol w:w="' + idxW + '"/><w:gridCol w:w="' + qW + '"/><w:gridCol w:w="' + aW + '"/>';
   body += '</w:tblGrid>';
+
+  // 表头行：# | 题目列名 | 答题列名，跨页自动重复
+  body += '<w:tr><w:trPr><w:tblHeader/><w:trHeight w:val="340"/></w:trPr>';
+  for (var g2 = 0; g2 < C; g2++) body += headCell('#', idxW) + headCell(data.listenLabel, qW) + headCell(data.answerLabel, aW);
+  body += '</w:tr>';
+
+  // 数据行：每组三小列，序号全局连续
   for (var r = 0; r < data.perCol; r++) {
     body += '<w:tr><w:trPr><w:trHeight w:val="' + rowH + '" w:hRule="atLeast"/><w:cantSplit/></w:trPr>';
-    for (var c = 0; c < data.colCount; c++) {
+    for (var c = 0; c < C; c++) {
       var wd = data.cols[c][r];
       var idx = c * data.perCol + r + 1;
-      if (!wd) { body += '<w:tc><w:tcPr><w:tcW w:w="' + colW + '" w:type="dxa"/></w:tcPr>' + _docxPara('', { sz: 20 }) + '</w:tc>'; continue; }
-      var q = '', ans = '';
-      if (listeningMode) { q = '听音写词'; ans = (wd.e || '') + ' / ' + (wd.c || ''); }
-      else if (currentMode === 'cn2en') { q = (wd.c || ''); ans = (wd.e || ''); }
-      else { q = (wd.e || ''); ans = (wd.c || ''); }
-      var ansText = showAnswer ? ('答：' + ans) : '答：____________________';
-      body += '<w:tc><w:tcPr><w:tcW w:w="' + colW + '" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>';
-      body += _docxPara(idx + '. ' + q, { bold: true, sz: 20, after: 40 });
-      body += _docxPara(ansText, { sz: 18, color: showAnswer ? '1F2937' : '808080' });
-      body += '</w:tc>';
+      if (!wd) { body += cellText('', idxW) + cellText('', qW) + cellText('', aW); continue; }
+      var q = listeningMode ? '' : (currentMode === 'cn2en' ? (wd.c || '') : (wd.e || ''));
+      var ans = listeningMode ? ((wd.e || '') + ' / ' + (wd.c || '')) : (currentMode === 'cn2en' ? (wd.e || '') : (wd.c || ''));
+      body += cellText(String(idx), idxW, { center: true, color: '64748B', sz: 18 });
+      body += cellText(q, qW, { bold: true, sz: 20, color: '1F2937' });
+      body += answerCell(showAnswer ? ans : '', aW);
     }
     body += '</w:tr>';
   }
   body += '</w:tbl>';
+
   var sectPr = '<w:sectPr><w:pgSz w:w="' + pgW + '" w:h="16838"/><w:pgMar w:top="' + mgT + '" w:right="' + mgR + '" w:bottom="' + mgB + '" w:left="' + mgL + '" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>';
   var doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="' + DOCX_NS + '"><w:body>' + body + sectPr + '</w:body></w:document>';
   var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
