@@ -92,6 +92,23 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 .tool-btn.active{background:var(--primary);color:#fff;border-color:var(--primary)}
 .tool-btn.primary{border-color:var(--primary);color:var(--primary);font-weight:600}
 .tool-btn.primary:hover{background:var(--primary);color:#fff}
+/* 错词勾选器 */
+.wrong-picker{margin-top:14px;padding:12px;border:1.5px solid #e8e5ff;border-radius:10px;background:#faf9ff}
+.wrong-picker-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.wrong-picker-head label{font-size:13px;font-weight:600;color:#5b4bb5}
+.wrong-picker-head .btn-act{background:#ede9fe;color:#5b4bb5;margin-left:6px}
+.wrong-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:7px;max-height:230px;overflow-y:auto}
+.wrong-chip{display:flex;align-items:center;gap:6px;padding:7px 9px;border:1.5px solid #e0e0e0;border-radius:7px;background:#fff;font-size:13px;color:#444;cursor:pointer;text-align:left;transition:all .15s;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.wrong-chip:hover{border-color:var(--danger)}
+.wrong-chip.selected{border-color:var(--danger);background:#fde8ec;color:#b71c1c;font-weight:600}
+.wrong-chip .wc-idx{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;border-radius:50%;background:#f0f0f0;color:#999;font-size:11px}
+.wrong-chip.selected .wc-idx{background:var(--danger);color:#fff}
+/* 错词本统计卡片 */
+.mistake-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px}
+.mstat{background:#fff;border:1px solid #e8e8e8;border-radius:10px;padding:16px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.mstat-num{font-size:28px;font-weight:700;color:var(--primary)}
+.mstat-label{font-size:12px;color:#888;margin-top:4px}
+@media(max-width:768px){.mistake-stats{grid-template-columns:1fr 1fr}}
 table{width:100%;border-collapse:collapse}
 thead{background:#f5f3ff}
 th{padding:10px 8px;font-size:13px;font-weight:600;color:#555;text-align:center;border-bottom:2px solid var(--border)}
@@ -293,6 +310,9 @@ tbody tr:hover{background:#faf9ff}
       <div class="nav-item" data-view="records" onclick="showNav('records')" data-page-node-id="XIjYBDUb0WWi0CabYXnnet">
         <span class="icon" data-page-node-id="VeSuuXlAFnztHoQRJNiy1r">📊</span><span data-page-node-id="yvchHeo5LsT0fF3fDpXkF8">历史记录</span>
       </div>
+      <div class="nav-item" data-view="mistakes" onclick="showNav('mistakes')">
+        <span class="icon">📕</span><span>错词本</span>
+      </div>
     </div>
     <div class="sidebar-footer" data-page-node-id="snYy61D2dlBLyEbypLl0my">
       <div class="user-pill" data-page-node-id="3rogwUhyboUQg9X52XzOHQ">
@@ -442,6 +462,30 @@ tbody tr:hover{background:#faf9ff}
         <div id="recordTable" data-page-node-id="UxzY8mjTbpjHmXzShUuyWm"></div>
       </div>
     </div>
+
+    <div class="view" id="viewMistakes">
+      <div class="view-container">
+        <div class="section-title">错词本</div>
+        <div class="mistake-stats" id="mistakeStats"></div>
+        <div class="filter-bar">
+          <select id="mistakeFilterStatus" onchange="renderMistakes()">
+            <option value="active">未掌握</option>
+            <option value="resolved">已掌握</option>
+            <option value="all">全部</option>
+          </select>
+          <select id="mistakeFilterStudent" onchange="renderMistakes()"><option value="">全部学生</option></select>
+          <select id="mistakeSort" onchange="renderMistakes()">
+            <option value="count">按错误次数</option>
+            <option value="recent">按最近错误</option>
+            <option value="alpha">按字母序</option>
+          </select>
+          <button class="tool-btn primary" onclick="practiceMistakes()">🔁 用错词重练</button>
+          <button class="tool-btn" onclick="exportMistakes()">📤 导出错词表</button>
+          <button class="tool-btn danger" onclick="clearResolvedMistakes()">🧹 清除已掌握</button>
+        </div>
+        <div id="mistakeTable"></div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -558,7 +602,9 @@ const DB = {
   getStudents() { return this.get('students', []); },
   setStudents(s) { this.set('students', s); },
   getRecords() { return this.get('records', []); },
-  setRecords(r) { this.set('records', r); }
+  setRecords(r) { this.set('records', r); },
+  getMistakes() { return this.get('mistakes', []); },
+  setMistakes(m) { this.set('mistakes', m); }
 };
 
 // ===== 初始化默认数据 =====
@@ -1063,6 +1109,7 @@ function loadAllData() {
   renderClasses();
   renderStudents();
   renderRecords();
+  renderMistakes();
   populateClassFilters();
   populateStudentClassSelect();
   populatePracticeClassSelect();
@@ -1079,8 +1126,9 @@ function showNav(view) {
   document.querySelectorAll('.view').forEach(v => v.classList.remove('show'));
   document.getElementById('view' + view.charAt(0).toUpperCase() + view.slice(1)).classList.add('show');
   document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === view));
-  const titles = { books: '词书列表', practice: '默写练习', classes: '班级管理', students: '学生管理', records: '历史记录' };
+  const titles = { books: '词书列表', practice: '默写练习', classes: '班级管理', students: '学生管理', records: '历史记录', mistakes: '错词本' };
   document.getElementById('topbarTitle').textContent = titles[view];
+  if (view === 'mistakes' && typeof renderMistakes === 'function') renderMistakes();
 }
 
 // ===== Books =====
@@ -1449,13 +1497,64 @@ function clearTable() {
 }
 
 // ===== Save & Score =====
+// 错词勾选器：点击单词切换选中态，选中的词会进入错词本
+function renderWrongWordPicker(words, selected) {
+  selected = selected || {};
+  if (!words || words.length === 0) return '';
+  let html = '<div class="wrong-picker"><div class="wrong-picker-head"><label>标出错词 <span style="font-weight:400;color:#888;font-size:12px">（点击写错的单词，可多选；不选表示全对）</span></label>' +
+    '<div><button type="button" class="btn-act" onclick="selectAllWrong(true)">全选</button><button type="button" class="btn-act" onclick="selectAllWrong(false)">清空</button></div></div>' +
+    '<div class="wrong-grid">';
+  words.forEach((w, i) => {
+    const key = w.e;
+    html += '<button type="button" class="wrong-chip'+(selected[key]?' selected':'')+'" data-word="'+escapeHtml(key)+'" onclick="toggleWrong(this)" title="'+escapeHtml(w.c||'')+'"><span class="wc-idx">'+(i+1)+'</span>'+escapeHtml(w.e)+'</button>';
+  });
+  html += '</div></div>';
+  return html;
+}
+function toggleWrong(el) { el.classList.toggle('selected'); }
+function selectAllWrong(on) {
+  document.querySelectorAll('#scoreModalBody .wrong-chip').forEach(c => c.classList.toggle('selected', on));
+}
+// 收集打分弹窗里勾选的错词（返回 [{e,c,u}]）
+function collectWrongWords() {
+  const out = [];
+  document.querySelectorAll('#scoreModalBody .wrong-chip.selected').forEach(c => {
+    out.push({ e: c.dataset.word, c: c.title || '', u: 0 });
+  });
+  return out;
+}
+// 更新错词本：按英文去重，累计次数，记录来源学生/词书
+function updateMistakes(wrongWords, ctx) {
+  if (!wrongWords || wrongWords.length === 0) return;
+  const mistakes = DB.getMistakes();
+  const now = new Date().toISOString();
+  wrongWords.forEach(ww => {
+    const key = ww.e.trim().toLowerCase();
+    if (!key) return;
+    let m = mistakes.find(x => x.key === key);
+    if (!m) {
+      m = { key: key, e: ww.e, c: ww.c || '', u: ww.u || 0, count: 0, resolved: false,
+            students: [], books: [], lastAt: now, createdAt: now };
+      mistakes.push(m);
+    }
+    m.count = (m.count || 0) + 1;
+    m.resolved = false;
+    m.e = ww.e; if (ww.c) m.c = ww.c; if (ww.u) m.u = ww.u;
+    m.lastAt = now;
+    if (ctx.studentName && !m.students.includes(ctx.studentName)) m.students.push(ctx.studentName);
+    if (ctx.bookName && !m.books.includes(ctx.bookName)) m.books.push(ctx.bookName);
+  });
+  DB.setMistakes(mistakes);
+}
+
 function saveAndScore() {
   if (currentWords.length === 0) return;
   const body = document.getElementById('scoreModalBody');
   body.innerHTML = '<div class="form-group"><label>班级</label><input type="text" value="'+escapeHtml(currentClass?currentClass.name:'未选择')+'" readonly></div>' +
     '<div class="form-group"><label>学生</label><input type="text" value="'+escapeHtml(currentStudent?currentStudent.name:'未选择')+'" readonly></div>' +
     '<div class="form-group"><label>默写范围</label><input type="text" value="'+escapeHtml(currentBook?currentBook.name:'')+' · 第'+document.getElementById('unitStart').value+'-'+document.getElementById('unitEnd').value+'单元 · '+currentWords.length+'词 · '+(currentMode==='cn2en'?'看中写英':'看英写中')+'" readonly></div>' +
-    '<div class="form-group"><label>分数</label><input type="number" id="scoreInput" min="0" max="100" placeholder="0-100" style="font-size:18px;font-weight:600"></div>';
+    '<div class="form-group"><label>分数</label><input type="number" id="scoreInput" min="0" max="100" placeholder="0-100" style="font-size:18px;font-weight:600"></div>' +
+    renderWrongWordPicker(currentWords, {});
   pendingScore = null;
   openModal('scoreModal');
   setTimeout(() => document.getElementById('scoreInput').focus(), 100);
@@ -1464,6 +1563,7 @@ function saveAndScore() {
 function saveRecord() {
   const score = document.getElementById('scoreInput').value;
   const records = DB.getRecords();
+  const wrong = collectWrongWords();
   records.push({
     id: 'r' + Date.now(),
     classId: currentClass ? currentClass.id : '',
@@ -1477,13 +1577,127 @@ function saveRecord() {
     wordCount: currentWords.length,
     mode: currentMode,
     words: currentWords.map(w => ({ u: w.u, e: w.e, c: w.c })),
+    wrongWords: wrong,
     score: score !== '' ? parseInt(score) : null,
     createdAt: new Date().toISOString()
   });
   DB.setRecords(records);
+  updateMistakes(wrong, { studentName: currentStudent ? currentStudent.name : '', bookName: currentBook ? currentBook.name : '' });
   closeModal('scoreModal');
-  toast('默写记录已保存', 'success');
+  toast(wrong.length ? '已保存，'+wrong.length+' 个错词已加入错词本' : '默写记录已保存', 'success');
   renderRecords();
+  if (typeof renderMistakes === 'function') renderMistakes();
+}
+
+// ===== Mistakes（错词本） =====
+function renderMistakes() {
+  const statsEl = document.getElementById('mistakeStats');
+  const tableEl = document.getElementById('mistakeTable');
+  if (!statsEl || !tableEl) return;
+  let all = DB.getMistakes();
+  const active = all.filter(m => !m.resolved);
+  const resolved = all.filter(m => m.resolved);
+  const totalWrong = all.reduce((s, m) => s + (m.count || 0), 0);
+  statsEl.innerHTML =
+    '<div class="mstat"><div class="mstat-num">' + active.length + '</div><div class="mstat-label">待复习错词</div></div>' +
+    '<div class="mstat"><div class="mstat-num">' + resolved.length + '</div><div class="mstat-label">已掌握</div></div>' +
+    '<div class="mstat"><div class="mstat-num">' + totalWrong + '</div><div class="mstat-label">累计错误次数</div></div>';
+
+  // 学生筛选下拉（从错词里出现过的学生汇总）
+  const stuSet = new Set();
+  all.forEach(m => (m.students || []).forEach(s => stuSet.add(s)));
+  const stuSel = document.getElementById('mistakeFilterStudent');
+  const curStu = stuSel.value;
+  stuSel.innerHTML = '<option value="">全部学生</option>' + [...stuSet].map(s => '<option value="'+escapeHtml(s)+'">'+escapeHtml(s)+'</option>').join('');
+  stuSel.value = curStu;
+
+  const status = document.getElementById('mistakeFilterStatus').value;
+  const sort = document.getElementById('mistakeSort').value;
+  const filterStu = stuSel.value;
+  let list = status === 'active' ? active.slice() : status === 'resolved' ? resolved.slice() : all.slice();
+  if (filterStu) list = list.filter(m => (m.students || []).includes(filterStu));
+  if (sort === 'count') list.sort((a, b) => (b.count || 0) - (a.count || 0));
+  else if (sort === 'recent') list.sort((a, b) => new Date(b.lastAt || 0) - new Date(a.lastAt || 0));
+  else list.sort((a, b) => a.e.localeCompare(b.e));
+
+  if (list.length === 0) {
+    tableEl.innerHTML = '<div class="empty-state"><div class="icon">📕</div><p>' + (all.length ? '该筛选条件下暂无错词' : '还没有错词——在「保存并打分」时点选写错的单词，它们会自动进错词本') + '</p></div>';
+    return;
+  }
+  let html = '<table class="data-table"><thead><tr><th>单词</th><th>释义</th><th>错误次数</th><th>来源学生</th><th>来源词书</th><th>最近错误</th><th>操作</th></tr></thead><tbody>';
+  list.forEach(m => {
+    const cnt = m.count || 1;
+    const cntCls = cnt >= 5 ? 'score-low' : cnt >= 3 ? 'score-mid' : 'score-high';
+    const acts = m.resolved
+      ? '<button class="btn-act" onclick="toggleMistakeResolved(\''+escapeHtml(m.key)+'\',false)">↩️ 恢复</button>'
+      : '<button class="btn-act success" onclick="toggleMistakeResolved(\''+escapeHtml(m.key)+'\',true)">✓ 已掌握</button>';
+    html += '<tr><td style="font-weight:600">' + escapeHtml(m.e) + '</td>' +
+      '<td>' + escapeHtml(m.c) + '</td>' +
+      '<td><span class="score-display ' + cntCls + '">' + cnt + '</span></td>' +
+      '<td>' + escapeHtml((m.students || []).join('、')) + '</td>' +
+      '<td>' + escapeHtml((m.books || []).join('、')) + '</td>' +
+      '<td>' + (m.lastAt ? formatTime(m.lastAt) : '') + '</td>' +
+      '<td class="row-actions">' + acts + '<button class="btn-act danger" onclick="deleteMistake(\''+escapeHtml(m.key)+'\')">🗑️</button></td></tr>';
+  });
+  html += '</tbody></table>';
+  tableEl.innerHTML = html;
+}
+
+function toggleMistakeResolved(key, resolved) {
+  const all = DB.getMistakes();
+  const m = all.find(x => x.key === key);
+  if (m) { m.resolved = resolved; DB.setMistakes(all); renderMistakes(); toast(resolved ? '已标记为掌握' : '已恢复到待复习', 'success'); }
+}
+function deleteMistake(key) {
+  if (!confirm('确定从错词本删除这个词？')) return;
+  DB.setMistakes(DB.getMistakes().filter(x => x.key !== key));
+  renderMistakes();
+  toast('已删除', 'success');
+}
+function clearResolvedMistakes() {
+  const n = DB.getMistakes().filter(m => m.resolved).length;
+  if (!n) { toast('没有已掌握的错词'); return; }
+  if (!confirm('确定清除 '+n+' 个已掌握的错词？')) return;
+  DB.setMistakes(DB.getMistakes().filter(m => !m.resolved));
+  renderMistakes();
+  toast('已清除 '+n+' 个', 'success');
+}
+
+// 用未掌握的错词生成一份默写表重练
+function practiceMistakes() {
+  const list = DB.getMistakes().filter(m => !m.resolved);
+  if (list.length === 0) { toast('错词本里没有待复习的词', 'error'); return; }
+  currentWords = list.map(m => ({ u: m.u || 1, e: m.e, c: m.c }));
+  currentBook = { id: 'mistake', name: '错词本重练' };
+  currentClass = null;
+  currentStudent = null;
+  showAnswer = false;
+  document.getElementById('answerBtn').textContent = '显示答案';
+  document.getElementById('tableArea').style.display = 'block';
+  document.getElementById('audioPanel').style.display = 'none';
+  stopPlay();
+  renderTable();
+  showNav('practice');
+  toast('已生成 '+list.length+' 个错词的默写表', 'success');
+}
+
+// 导出错词表为 CSV（Excel 可打开）
+function exportMistakes() {
+  const list = DB.getMistakes().filter(m => !m.resolved);
+  if (list.length === 0) { toast('没有可导出的错词', 'error'); return; }
+  list.sort((a, b) => (b.count || 0) - (a.count || 0));
+  const esc = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
+  let csv = '\uFEFF' + ['单词', '释义', '错误次数', '来源学生', '来源词书', '最近错误'].join(',') + '\n';
+  list.forEach(m => {
+    csv += [m.e, m.c, m.count || 0, (m.students || []).join('、'), (m.books || []).join('、'), m.lastAt ? formatTime(m.lastAt) : ''].map(esc).join(',') + '\n';
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '错词本_' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast('错词表已导出', 'success');
 }
 
 // ===== Records =====
@@ -1538,10 +1752,13 @@ function scoreRecord(id) {
   const r = records.find(x => x.id === id);
   if (!r) return;
   const body = document.getElementById('scoreModalBody');
+  const preSelected = {};
+  (r.wrongWords || []).forEach(w => { preSelected[w.e] = true; });
   body.innerHTML = '<div class="form-group"><label>班级</label><input type="text" value="'+escapeHtml(r.className)+'" readonly></div>' +
     '<div class="form-group"><label>学生</label><input type="text" value="'+escapeHtml(r.studentName)+'" readonly></div>' +
     '<div class="form-group"><label>默写范围</label><input type="text" value="'+escapeHtml(r.bookName)+' · 第'+r.unitStart+'-'+r.unitEnd+'单元 · '+r.wordCount+'词" readonly></div>' +
-    '<div class="form-group"><label>分数</label><input type="number" id="scoreInput" min="0" max="100" value="'+(r.score||'')+'" placeholder="0-100" style="font-size:18px;font-weight:600"></div>';
+    '<div class="form-group"><label>分数</label><input type="number" id="scoreInput" min="0" max="100" value="'+(r.score||'')+'" placeholder="0-100" style="font-size:18px;font-weight:600"></div>' +
+    renderWrongWordPicker(r.words || [], preSelected);
   pendingScore = id;
   openModal('scoreModal');
   setTimeout(() => document.getElementById('scoreInput').focus(), 100);
@@ -1550,9 +1767,13 @@ function scoreRecord(id) {
 function saveRecord() {
   const score = document.getElementById('scoreInput').value;
   const records = DB.getRecords();
+  const wrong = collectWrongWords();
   if (pendingScore) {
     const r = records.find(x => x.id === pendingScore);
-    if (r) r.score = score !== '' ? parseInt(score) : null;
+    if (r) {
+      r.score = score !== '' ? parseInt(score) : null;
+      r.wrongWords = wrong;
+    }
   } else {
     records.push({
       id: 'r' + Date.now(),
@@ -1567,15 +1788,21 @@ function saveRecord() {
       wordCount: currentWords.length,
       mode: currentMode,
       words: currentWords.map(w => ({ u: w.u, e: w.e, c: w.c })),
+      wrongWords: wrong,
       score: score !== '' ? parseInt(score) : null,
       createdAt: new Date().toISOString()
     });
   }
   DB.setRecords(records);
+  updateMistakes(wrong, {
+    studentName: pendingScore ? (records.find(x=>x.id===pendingScore)||{}).studentName : (currentStudent ? currentStudent.name : ''),
+    bookName: pendingScore ? (records.find(x=>x.id===pendingScore)||{}).bookName : (currentBook ? currentBook.name : '')
+  });
   closeModal('scoreModal');
   pendingScore = null;
-  toast('保存成功', 'success');
+  toast(wrong.length ? '已保存，'+wrong.length+' 个错词已加入错词本' : '保存成功', 'success');
   renderRecords();
+  if (typeof renderMistakes === 'function') renderMistakes();
 }
 
 function deleteRecord(id) {
